@@ -35,13 +35,21 @@
 #include "drm_core.h"
 #include "../base/base.h"
 #include "../base/hardware.h"
+#include "../base/ctrl_settings.h" 
 #include <errno.h>
 #include <fcntl.h> 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdbool.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <time.h>
+
+static uint64_t s_CachedCrtX = 0;
+static uint64_t s_CachedCrtY = 0;
+static uint64_t s_CachedCrtW = 0;
+static uint64_t s_CachedCrtH = 0;
+static bool s_ScaleInitialized = false;
 
 int s_fdDRM = -1;
 type_drm_display_attributes s_DRMDisplayAttributes;
@@ -845,138 +853,104 @@ uint32_t ruby_drm_core_get_back_draw_buffer_id()
 
 int ruby_drm_swap_mainback_buffers()
 {
-   s_DRMRuntimeState.iActiveOnScreenDrawBuffer = 1 - s_DRMRuntimeState.iActiveOnScreenDrawBuffer;
-   
-   drmModeAtomicSetCursor(s_DRMRuntimeState.pAtomicRequest, 0);
+    s_DRMRuntimeState.iActiveOnScreenDrawBuffer = 1 - s_DRMRuntimeState.iActiveOnScreenDrawBuffer;
+    drmModeAtomicSetCursor(s_DRMRuntimeState.pAtomicRequest, 0);
+    
+    ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "FB_ID", s_DRMRuntimeState.drawBuffers[s_DRMRuntimeState.iActiveOnScreenDrawBuffer].uBufferId );
 
-   ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "FB_ID", s_DRMRuntimeState.drawBuffers[s_DRMRuntimeState.iActiveOnScreenDrawBuffer].uBufferId );
+    if (s_ScaleInitialized) {
+        ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "CRTC_X", s_CachedCrtX);
+        ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "CRTC_Y", s_CachedCrtY);
+        ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "CRTC_W", s_CachedCrtW);
+        ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "CRTC_H", s_CachedCrtH);
+    }
 
-   int iRet = drmModeAtomicCommit(s_fdDRM, s_DRMRuntimeState.pAtomicRequest, DRM_MODE_ATOMIC_ALLOW_MODESET, NULL);
-   return iRet;
-
-   //if ( (0 == s_iDRMTargetPlaneIndex) || (-1 == s_iDRMTargetPlaneIndex) )
-   {
-      /*
-      int iRet = drmModeSetCrtc(s_fdDRM, s_DRMRuntimeState.objInfoCRTc.uObjId, s_DRMRuntimeState.drawBuffers[s_DRMRuntimeState.iActiveOnScreenDrawBuffer].uBufferId, 0, 0,
-         &s_DRMRuntimeState.objInfoConnector.uObjId, 1, &s_DRMRuntimeState.targetModeInfo);
-      if ( iRet < 0 )
-      {
-         log_softerror_and_alarm("[DRMCore] Failed to set new mode.");
-         return;
-      }
-      */
-   }
-   /*
-   else
-   {
-      drmModeSetPlane( s_fdDRM, (u32)s_iDRMPlaneId, s_uDRMCurrentCrtcId,
-                    s_DRMDrawBuffers[s_iDRMActiveOnScreenDrawBuffer].uBufferId,
-                    0,
-                    0, 0,
-                    s_DRMDisplayAttributes.iWidth, s_DRMDisplayAttributes.iHeight,
-                    0, 0,
-                    ((uint16_t) s_DRMDisplayAttributes.iWidth) << 16, ((uint16_t) s_DRMDisplayAttributes.iHeight) << 16);
-   }
-   */
+    int iRet = drmModeAtomicCommit(s_fdDRM, s_DRMRuntimeState.pAtomicRequest, DRM_MODE_ATOMIC_ALLOW_MODESET, NULL);
+    return iRet;
 }
-
 
 int ruby_drm_core_set_plane_properties_and_buffer(uint32_t uBufferId)
 {
-   uint64_t uSrcWidth = s_DRMDisplayAttributes.iWidth;
-   uint64_t uSrcHeight = s_DRMDisplayAttributes.iHeight;
+    uint64_t uSrcWidth = s_DRMDisplayAttributes.iWidth;
+    uint64_t uSrcHeight = s_DRMDisplayAttributes.iHeight;
+    uint64_t zPos = 2;
+    uint64_t uCrtX = 0;
+    uint64_t uCrtY = 0;
+    uint64_t uCrtW = uSrcWidth;
+    uint64_t uCrtH = uSrcHeight;
 
-   uint64_t zPos = 2;
-   uint64_t uCrtX = 0;
-   uint64_t uCrtY = 0;
-   uint64_t uCrtW = uSrcWidth;
-   uint64_t uCrtH = uSrcHeight;
-   if ( s_DRMRuntimeState.objInfoPlane.iObjIndex == 0 )
-   {
-      // OSD plane
-      zPos = 4;
-   }
-   else
-   {
-      // Video plane
-      zPos = 2;
+    if ( s_DRMRuntimeState.objInfoPlane.iObjIndex == 0 )
+    {
+        zPos = 4;
+    }
+    else
+    {
+        zPos = 2;
+        int iVideoWidth = s_DRMDisplayAttributes.iWidth;
+        int iVideoHeight = s_DRMDisplayAttributes.iHeight;
+        if ( s_DRMRuntimeState.iVideoSourceWidth  > 0 ) iVideoWidth = s_DRMRuntimeState.iVideoSourceWidth;
+        if ( s_DRMRuntimeState.iVideoSourceHeight > 0 ) iVideoHeight = s_DRMRuntimeState.iVideoSourceHeight;
 
-      int iVideoWidth = s_DRMDisplayAttributes.iWidth;
-      int iVideoHeight = s_DRMDisplayAttributes.iHeight;
-      if ( s_DRMRuntimeState.iVideoSourceWidth > 0 )
-         iVideoWidth = s_DRMRuntimeState.iVideoSourceWidth;
-      if ( s_DRMRuntimeState.iVideoSourceHeight> 0 )
-         iVideoHeight = s_DRMRuntimeState.iVideoSourceHeight;
+        uSrcWidth = iVideoWidth; uSrcHeight = iVideoHeight;
 
-      uSrcWidth = iVideoWidth;
-      uSrcHeight = iVideoHeight;
+        if ( (iVideoWidth == s_DRMDisplayAttributes.iWidth) && (iVideoHeight == s_DRMDisplayAttributes.iHeight) )
+        {
+            uCrtX = 0; uCrtY = 0; uCrtW = iVideoWidth; uCrtH = iVideoHeight;
+        }
+        else
+        {
+            float fVideoAspectRatio = (float)iVideoWidth/(float)iVideoHeight;
+            float fDisplayAspectRatio = (float)s_DRMDisplayAttributes.iWidth/(float)s_DRMDisplayAttributes.iHeight;
+            if ( fVideoAspectRatio >= fDisplayAspectRatio )
+            {
+                uCrtX = 0; uCrtW = s_DRMDisplayAttributes.iWidth;
+                uCrtH = iVideoHeight * (float) s_DRMDisplayAttributes.iWidth / (float) iVideoWidth;
+                uCrtY = (s_DRMDisplayAttributes.iHeight - uCrtH)/2;
+            }
+            else
+            {
+                uCrtY = 0; uCrtH = s_DRMDisplayAttributes.iHeight;
+                uCrtW = iVideoWidth * (float) s_DRMDisplayAttributes.iHeight / (float) iVideoHeight;
+                uCrtX = (s_DRMDisplayAttributes.iWidth - uCrtW)/2;
+            }
+        }
+    }
 
-      // Avoid off by +1/-1 rounding errors
-      if ( (iVideoWidth == s_DRMDisplayAttributes.iWidth) && (iVideoHeight == s_DRMDisplayAttributes.iHeight) )
-      {
-         uCrtX = 0;
-         uCrtY = 0;
-         uCrtW = iVideoWidth;
-         uCrtH = iVideoHeight;
-         log_line("[DRMCore] Set video plane 1:1 scalling: srcW: %u, srcH: %u, crtX: %u, crtY: %u, crtW: %u, crtH: %u",
-            uSrcWidth, uSrcHeight, uCrtX, uCrtY, uCrtW, uCrtH);
-      }
-      else
-      {
-         float fVideoAspectRatio = (float)iVideoWidth/(float)iVideoHeight;
-         float fDisplayAspectRatio = (float)s_DRMDisplayAttributes.iWidth/(float)s_DRMDisplayAttributes.iHeight;
-         log_line("[DRMCore] Video plane has scalling. screenW: %d, screenH: %d, videoW: %d, videoH: %d",
-            s_DRMDisplayAttributes.iWidth, s_DRMDisplayAttributes.iHeight,
-            iVideoWidth, iVideoHeight);
-         log_line("[DRMCore] Video plane has scalling. video aspect ratio: %f, display aspect ratio: %f",
-            fVideoAspectRatio, fDisplayAspectRatio);
-         if ( fVideoAspectRatio >= fDisplayAspectRatio )
-         {
-            uCrtX = 0;
-            uCrtW = s_DRMDisplayAttributes.iWidth;
-            uCrtH = iVideoHeight * (float) s_DRMDisplayAttributes.iWidth / (float) iVideoWidth;
-            uCrtY = (s_DRMDisplayAttributes.iHeight - uCrtH)/2;
-         }
-         else
-         {
-            uCrtY = 0;
-            uCrtH = s_DRMDisplayAttributes.iHeight;
-            uCrtW = iVideoWidth * (float) s_DRMDisplayAttributes.iHeight / (float) iVideoHeight;
-            uCrtX = (s_DRMDisplayAttributes.iWidth - uCrtW)/2;
-         }
-         log_line("[DRMCore] Set video plane custom scalling: srcW: %u, srcH: %u, crtX: %u, crtY: %u, crtW: %u, crtH: %u",
-            uSrcWidth, uSrcHeight, uCrtX, uCrtY, uCrtW, uCrtH);
+    ControllerSettings* pCS = get_ControllerSettings();
+    int scalePercent = (pCS != NULL) ? pCS->iVideoScalePercent : 100;
+    if (scalePercent < 50) scalePercent = 50;
+    if (scalePercent > 100) scalePercent = 100;
 
-      }
-      uSrcWidth = iVideoWidth;
-      uSrcHeight = iVideoHeight;
-   }
-   log_line("[DRMCore] Setting current plane (id: %u, plane index %d) buffer id to %u, zindex %d",
-      s_DRMRuntimeState.objInfoPlane.uObjId, s_DRMRuntimeState.objInfoPlane.iObjIndex, uBufferId, (int)zPos);
+    if (scalePercent < 100) {
+        uCrtW = (uCrtW * scalePercent) / 100;
+        uCrtH = (uCrtH * scalePercent) / 100;
+        uCrtX = (s_DRMDisplayAttributes.iWidth - uCrtW) / 2;
+        uCrtY = (s_DRMDisplayAttributes.iHeight - uCrtH) / 2;
+    }
 
-   ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoConnector, "CRTC_ID", s_DRMRuntimeState.objInfoCRTc.uObjId );
-   ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoCRTc, "MODE_ID", s_DRMRuntimeState.uModeIdBlob );
-   ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoCRTc, "ACTIVE", 1 );
-   ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "FB_ID", uBufferId );
+    s_CachedCrtX = uCrtX;
+    s_CachedCrtY = uCrtY;
+    s_CachedCrtW = uCrtW;
+    s_CachedCrtH = uCrtH;
+    s_ScaleInitialized = true;
 
-   ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "CRTC_ID", s_DRMRuntimeState.objInfoCRTc.uObjId );
-   ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "CRTC_X", uCrtX );
-   ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "CRTC_Y", uCrtY );
-   ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "CRTC_W", uCrtW );
-   ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "CRTC_H", uCrtH );
-   
-   ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "SRC_X", 0 );
-   ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "SRC_Y", 0 );
-   ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "SRC_W", uSrcWidth<<16 );
-   ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "SRC_H", uSrcHeight<<16 );
-
-   ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "zpos", zPos );
-
-   int iRet = drmModeAtomicCommit(s_fdDRM, s_DRMRuntimeState.pAtomicRequest, DRM_MODE_ATOMIC_ALLOW_MODESET, NULL);
-
-   log_line("[DRMCore] Done setting current plane (id: %u, index %d) buffer id to %u, zindex %d",
-      s_DRMRuntimeState.objInfoPlane.uObjId, s_DRMRuntimeState.objInfoPlane.iObjIndex, uBufferId, (int)zPos);
-   return iRet;
+    ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoConnector, "CRTC_ID", s_DRMRuntimeState.objInfoCRTc.uObjId );
+    ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoCRTc, "MODE_ID", s_DRMRuntimeState.uModeIdBlob );
+    ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoCRTc, "ACTIVE", 1 );
+    ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "FB_ID", uBufferId );
+    ruby_drm_set_object_property( &s_DRMRuntimeState.objInfoPlane,  "CRTC_ID", s_DRMRuntimeState.objInfoCRTc.uObjId );
+    ruby_drm_set_object_property( &s_DRMRuntimeState.objInfoPlane,  "CRTC_X", uCrtX );
+    ruby_drm_set_object_property( &s_DRMRuntimeState.objInfoPlane,  "CRTC_Y", uCrtY );
+    ruby_drm_set_object_property( &s_DRMRuntimeState.objInfoPlane,  "CRTC_W", uCrtW );
+    ruby_drm_set_object_property( &s_DRMRuntimeState.objInfoPlane,  "CRTC_H", uCrtH );
+    ruby_drm_set_object_property( &s_DRMRuntimeState.objInfoPlane,  "SRC_X", 0 );
+    ruby_drm_set_object_property( &s_DRMRuntimeState.objInfoPlane,  "SRC_Y", 0 );
+    ruby_drm_set_object_property( &s_DRMRuntimeState.objInfoPlane,  "SRC_W", uSrcWidth << 16 );
+    ruby_drm_set_object_property( &s_DRMRuntimeState.objInfoPlane,  "SRC_H", uSrcHeight << 16 );
+    ruby_drm_set_object_property(&s_DRMRuntimeState.objInfoPlane, "zpos", zPos );
+    
+    int iRet = drmModeAtomicCommit(s_fdDRM, s_DRMRuntimeState.pAtomicRequest, DRM_MODE_ATOMIC_ALLOW_MODESET, NULL);
+    return iRet;
 }
 
 int ruby_drm_core_set_plane_buffer(uint32_t uBufferId)
@@ -1032,4 +1006,11 @@ void ruby_drm_set_video_source_size(int iWidth, int iHeight)
 void ruby_drm_enable_vsync(int iEnableVSync)
 {
    s_iDRMEnableVSync = iEnableVSync;
+}
+
+int ruby_drm_core_update_scaling()
+{
+   if (!s_iDRMCoreInitialized) return -1;
+   uint32_t currentBufferId = s_DRMRuntimeState.drawBuffers[s_DRMRuntimeState.iActiveOnScreenDrawBuffer].uBufferId;
+   return ruby_drm_core_set_plane_properties_and_buffer(currentBufferId);
 }

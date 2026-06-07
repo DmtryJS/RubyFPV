@@ -33,6 +33,7 @@ class MenuControllerVideo: public Menu
       int m_IndexVideoETHForward;
       int m_IndexVideoETHPort;
       int m_IndexVideoETHPacket;
+      int m_IndexVideoScale;
       int m_IndexCalibrateHDMI;
 
       int m_IndexStreamerMode;
@@ -44,4 +45,5 @@ class MenuControllerVideo: public Menu
       
       int m_hdmigroupOrg;
       int m_hdmimodeOrg;
+      bool m_bVideoScaleChanged;
 };

@@ -94,6 +94,7 @@ int ruby_drm_set_object_property(type_drm_object_info* pObject, const char *szNa
 
 void ruby_drm_set_video_source_size(int iWidth, int iHeight);
 void ruby_drm_enable_vsync(int iEnableVSync);
+int ruby_drm_core_update_scaling();
 
 #ifdef __cplusplus
 }  

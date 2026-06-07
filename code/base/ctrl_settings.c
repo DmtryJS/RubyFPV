@@ -125,6 +125,7 @@ void reset_ControllerSettings()
    s_CtrlSettings.iStreamerOutputMode = 1;
    s_CtrlSettings.iVideoMPPBuffersSize = DEFAULT_MPP_BUFFERS_SIZE;
    s_CtrlSettings.iHDMIVSync = 1;
+   s_CtrlSettings.iVideoScalePercent = 100;
    s_CtrlSettings.iEasterEgg1 = 0;
    s_CtrlSettings.iDbgPingGraphs = 0;
    s_CtrlSettings.iEnableDebugStats = 0;
@@ -204,6 +205,7 @@ int save_ControllerSettings()
 
    fprintf(fd, "%d %d %d %d %d\n", s_CtrlSettings.iRecordOSD, s_CtrlSettings.iRecordSTR, s_CtrlSettings.iRecordSTRFramerate, s_CtrlSettings.iRecordSTRTime, s_CtrlSettings.iRecordSTRHome);
    fprintf(fd, "%d %d %d %d %d\n", s_CtrlSettings.iRecordSTRGPS, s_CtrlSettings.iRecordSTRAlt, s_CtrlSettings.iRecordSTRRSSI, s_CtrlSettings.iRecordSTRVoltage, s_CtrlSettings.iRecordSTRBitrate);
+   fprintf(fd, "%d\n", s_CtrlSettings.iVideoScalePercent);
    fclose(fd);
 
    hardware_file_check_and_fix_access_c(szFile);
@@ -381,6 +383,11 @@ int load_ControllerSettings()
       s_CtrlSettings.iRecordSTRBitrate = 1;
    }
 
+   if ( 1 != fscanf(fd, "%d", &s_CtrlSettings.iVideoScalePercent) ) {
+    s_CtrlSettings.iVideoScalePercent = 100;
+    iWriteOptionalValues = 1;
+   }
+
    fclose(fd);
 
    //--------------------------------------------------------
@@ -431,6 +438,11 @@ int load_ControllerSettings()
 
    if ( (s_CtrlSettings.iHDMIVSync != 0) && (s_CtrlSettings.iHDMIVSync != 1) )
       s_CtrlSettings.iHDMIVSync = 1;
+
+   if ( (s_CtrlSettings.iVideoScalePercent < 50) || (s_CtrlSettings.iVideoScalePercent > 100) ) {
+        s_CtrlSettings.iVideoScalePercent = 100;
+   }
+      
    if ( failed )
    {
       log_line("Invalid settings file %s, error code: %d. Reseted to default.", szFile, failed);

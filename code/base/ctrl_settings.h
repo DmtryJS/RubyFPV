@@ -82,6 +82,7 @@ typedef struct
    int iStreamerOutputMode; // 0 - sm, 1 - pipe, 2 - udp
    int iVideoMPPBuffersSize;
    int iHDMIVSync;
+   int iVideoScalePercent; 
    int iEasterEgg1;
    int iDbgPingGraphs;
    int iEnableDebugStats;

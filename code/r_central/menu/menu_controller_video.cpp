@@ -147,6 +147,10 @@ MenuControllerVideo::MenuControllerVideo(void)
    m_pItemsSelect[6]->addSelection(L("Enabled"));
    m_pItemsSelect[6]->setIsEditable();
    m_IndexHDMIVSync = addMenuItem(m_pItemsSelect[6]);
+
+   m_pItemsSlider[2] = new MenuItemSlider(L("Video Scale"), L("Sets the display scale of the video (50% to 100%). Requires Radxa platform."), 50, 100, 100, fSliderWidth);
+   m_IndexVideoScale = addMenuItem(m_pItemsSlider[2]);
+   m_bVideoScaleChanged = false;
    #endif
 
    m_IndexCalibrateHDMI = addMenuItem(new MenuItem(L("Calibrate HDMI output"), L("Calibrate the colors, brightness and contrast on the controller display.")));
@@ -274,6 +278,9 @@ void MenuControllerVideo::valuesToUI()
    if ( -1 != m_IndexHDMIVSync )
       m_pItemsSelect[6]->setSelectedIndex(pCS->iHDMIVSync);
 
+   if ( -1 != m_IndexVideoScale )
+      m_pItemsSlider[2]->setCurrentValue(pCS->iVideoScalePercent);
+
    m_pItemsSelect[0]->setSelection(hdmi_get_current_resolution_index());
 
    m_pItemsSelect[3]->removeAllSelections();
@@ -351,6 +358,28 @@ void MenuControllerVideo::onReturnFromChild(int iChildMenuId, int returnValue)
       ruby_mark_reinit_hdmi_display();
       return;
    }
+
+   if ( 3 == iChildMenuId/1000 )
+   {
+      if ( returnValue == 1 )
+      {
+         ControllerSettings* pCS = get_ControllerSettings();
+         
+         save_ControllerSettings();
+         
+         ruby_drm_core_update_scaling();
+         
+         send_control_message_to_router(PACKET_TYPE_LOCAL_CONTROL_CONTROLLER_CHANGED, PACKET_COMPONENT_LOCAL_CONTROL);
+         
+         m_bVideoScaleChanged = false; 
+      }
+      else
+      {
+         valuesToUI();
+         m_bVideoScaleChanged = false; 
+      }
+      return;
+   }
    #endif
 
    if ( 5 == iChildMenuId/1000 )
@@ -370,6 +399,14 @@ int MenuControllerVideo::onBack()
         m_hdmimodeOrg != hdmi_get_current_resolution_mode() )
    {
       MenuConfirmation* pMC = new MenuConfirmation(L("Changing HDMI resolution"), L("Your display will flicker or go black for few seconds while the HDMI mode is changed."), 2, true);
+      pMC->m_yPos = 0.3;
+      add_menu_to_stack(pMC);
+      return 1;
+   }
+
+   if ( m_bVideoScaleChanged )
+   {
+      MenuConfirmation* pMC = new MenuConfirmation(L("Apply Video Scale"), L("The display will flicker for a moment while the new video scale is applied to all layers."), 3, true);
       pMC->m_yPos = 0.3;
       add_menu_to_stack(pMC);
       return 1;
@@ -461,6 +498,16 @@ void MenuControllerVideo::onSelectItem()
       valuesToUI();
       return;
    }
+
+   if ( (-1 != m_IndexVideoScale) && (m_IndexVideoScale == m_SelectedIndex) )
+   {
+      ControllerSettings* pCS = get_ControllerSettings();
+      pCS->iVideoScalePercent = m_pItemsSlider[2]->getCurrentValue();
+      m_bVideoScaleChanged = true;
+      invalidate();
+      valuesToUI();
+      return;
+   }  
 
    if ( m_IndexCalibrateHDMI == m_SelectedIndex )
    {
